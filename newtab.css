@@ -92,7 +92,7 @@ body.is-empty #board { min-height: 0; }
 
 .column.drag-over {
   background: rgba(108, 92, 231, 0.08);
-  border: 1px dashed var(--info);
+  box-shadow: inset 0 0 0 2px var(--info);
 }
 
 .section {
@@ -201,19 +201,15 @@ body.edit-mode .card { background: var(--card-bg); }
 .card.drop-before::before { left: -4px; }
 .card.drop-after::after { right: -4px; }
 
-.section.drop-before::before,
-.section.drop-after::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
+#section-drop-line {
+  position: fixed;
   height: 3px;
   background: var(--info);
   border-radius: 2px;
-  z-index: 20;
+  pointer-events: none;
+  z-index: 50;
+  display: none;
 }
-.section.drop-before::before { top: -6px; }
-.section.drop-after::after { bottom: -6px; }
 
 /* Section colour inheritance */
 .section.has-color .card {

@@ -222,6 +222,13 @@ function computeAssignments(sections, columnsCount) {
   return assignments;
 }
 
+function sectionDropIndex(midYs, clientY) {
+  for (let i = 0; i < midYs.length; i += 1) {
+    if (midYs[i] > clientY) return i;
+  }
+  return midYs.length;
+}
+
 // --- Tests ---
 
 describe('Utility functions', () => {
@@ -489,5 +496,24 @@ describe('isBlockedHost', () => {
     assert.ok(!isBlockedHost('example.com'));
     assert.ok(!isBlockedHost('google.com'));
     assert.ok(!isBlockedHost('github.io'));
+  });
+});
+
+describe('sectionDropIndex', () => {
+  test('returns 0 when pointer is above every midpoint', () => {
+    assert.strictEqual(sectionDropIndex([100, 300], 50), 0);
+  });
+  test('returns the first midpoint below the pointer (between sections)', () => {
+    assert.strictEqual(sectionDropIndex([100, 300, 500], 200), 1);
+    assert.strictEqual(sectionDropIndex([100, 300, 500], 400), 2);
+  });
+  test('returns length when pointer is below every midpoint (append)', () => {
+    assert.strictEqual(sectionDropIndex([100, 300], 350), 2);
+  });
+  test('returns 0 for an empty column', () => {
+    assert.strictEqual(sectionDropIndex([], 250), 0);
+  });
+  test('a midpoint exactly at the pointer counts as below-it (insert after)', () => {
+    assert.strictEqual(sectionDropIndex([100, 200], 200), 2);
   });
 });

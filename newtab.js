@@ -42,6 +42,7 @@
   let saving = false;
   let addTarget = null;
   let dragging = null;
+  let sectionDrop = null;
   let focusToken = null;
   let toastTimer = 0;
   const autoTitle = new WeakMap();
@@ -591,6 +592,9 @@
         dividerEls.forEach(function (divider) {
           setupDividerDropZone(divider);
         });
+        columnEls.forEach(function (column, columnIndex) {
+          setupColumnDropZone(column, columnIndex);
+        });
       }
       const assignments = computeAssignments(model.sections, columnsCount);
       model.sections.forEach(function (section, sectionIndex) {
@@ -709,7 +713,7 @@
       grid.appendChild(addTarget === section.id ? renderAddForm(section) : renderAddTile(section));
     }
 
-    if (editing) setupSectionDropZone(sectionEl, section, columnIndex);
+    if (editing) setupSectionDropZone(sectionEl, section);
     return sectionEl;
   }
 
@@ -891,11 +895,14 @@
   // --- Drag & drop (pure state reordering, then re-render) ---
   function clearDrag() {
     dragging = null;
-    if (els.board) {
-      els.board.querySelectorAll('.dragging, .drop-target, .drop-before, .drop-after').forEach(function (el) {
-        el.classList.remove('dragging', 'drop-target', 'drop-before', 'drop-after');
-      });
-    }
+    sectionDrop = null;
+    document.querySelectorAll('.column.drag-over').forEach(function (el) {
+      el.classList.remove('drag-over');
+    });
+    document.querySelectorAll('.dragging, .drop-target, .drop-before, .drop-after').forEach(function (el) {
+      el.classList.remove('dragging', 'drop-target', 'drop-before', 'drop-after');
+    });
+    clearSectionDropLine();
   }
 
   function setDropIndicator(el, before) {
@@ -905,6 +912,52 @@
 
   function clearDropIndicator(el) {
     el.classList.remove('drop-before', 'drop-after');
+  }
+
+  // Pure helper: index of first vertical midpoint greater than clientY,
+  // or midYs.length (append at end). Callers must exclude the dragged section from midYs.
+  function sectionDropIndex(midYs, clientY) {
+    for (let i = 0; i < midYs.length; i += 1) {
+      if (midYs[i] > clientY) return i;
+    }
+    return midYs.length;
+  }
+
+  // Global insertion line for section column drops: position:fixed so no ancestor's
+  // `contain: layout style paint` can clip it.
+  let dropLineEl = null;
+
+  function ensureDropLine() {
+    if (dropLineEl && dropLineEl.isConnected) return dropLineEl;
+    dropLineEl = document.createElement('div');
+    dropLineEl.id = 'section-drop-line';
+    dropLineEl.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(dropLineEl);
+    return dropLineEl;
+  }
+
+  function clearSectionDropLine() {
+    if (dropLineEl && dropLineEl.isConnected) dropLineEl.style.display = 'none';
+  }
+
+  function moveDropLine(columnEl, draggingSectionId, index) {
+    if (!columnEl || !dragging || dragging.kind !== 'section') return clearSectionDropLine();
+    const items = Array.prototype.slice.call(columnEl.querySelectorAll('.section'))
+      .filter(function (el) { return el.dataset.sectionId !== draggingSectionId; })
+      .map(function (el) { return el.getBoundingClientRect(); });
+    const colRect = columnEl.getBoundingClientRect();
+    const top = !items.length
+      ? colRect.top + 8
+      : index <= 0
+        ? items[0].top - 8
+        : index >= items.length
+          ? items[items.length - 1].bottom + 8
+          : items[index].top - 8;
+    const line = ensureDropLine();
+    line.style.top = top + 'px';
+    line.style.left = (colRect.left + 8) + 'px';
+    line.style.width = Math.max(0, colRect.width - 16) + 'px';
+    line.style.display = 'block';
   }
 
   function cardDropBefore(event, rect) {
@@ -982,19 +1035,16 @@
     });
   }
 
-  function setupSectionDropZone(sectionEl, section, columnIndex) {
+  function setupSectionDropZone(sectionEl, section) {
     sectionEl.addEventListener('dragover', function (event) {
       if (!dragging) return;
-      if (dragging.kind === 'section' && dragging.sectionId === section.id) {
+      if (dragging.kind === 'section') {
+        // Column drop zones own section drags now; clear stale same-column indicators.
         clearDropIndicator(sectionEl);
         return;
       }
-      event.preventDefault();
-      if (dragging.kind === 'section') {
-        const rect = sectionEl.getBoundingClientRect();
-        const before = event.clientY < rect.top + rect.height / 2;
-        setDropIndicator(sectionEl, before);
-      } else if (dragging.kind === 'card') {
+      if (dragging.kind === 'card') {
+        event.preventDefault();
         sectionEl.classList.add('drop-target');
       }
     });
@@ -1006,13 +1056,67 @@
     });
     sectionEl.addEventListener('drop', function (event) {
       if (!dragging) return;
+      if (dragging.kind !== 'card') {
+        clearDropIndicator(sectionEl);
+        return;
+      }
       event.preventDefault();
-      if (dragging.kind === 'section') {
-        const rect = sectionEl.getBoundingClientRect();
-        const before = event.clientY < rect.top + rect.height / 2;
-        moveSectionToId(dragging.sectionId, section.id, before, columnIndex);
-      } else if (dragging.kind === 'card') {
-        moveCard(dragging.sectionId, dragging.cardId, section.id, null, false);
+      moveCard(dragging.sectionId, dragging.cardId, section.id, null, false);
+      clearDrag();
+    });
+  }
+
+  function setupColumnDropZone(columnEl, columnIndex) {
+    const getSections = function () {
+      return Array.prototype.slice.call(columnEl.querySelectorAll('.section'));
+    };
+    columnEl.addEventListener('dragover', function (event) {
+      if (!dragging || dragging.kind !== 'section') return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.column.drag-over').forEach(function (el) {
+        if (el !== columnEl) el.classList.remove('drag-over');
+      });
+      if (!columnEl.classList.contains('drag-over')) columnEl.classList.add('drag-over');
+      const draggingSectionId = dragging.sectionId;
+      const targets = getSections().filter(function (el) {
+        return el.dataset.sectionId !== draggingSectionId;
+      });
+      const midYs = targets.map(function (el) {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      });
+      const index = sectionDropIndex(midYs, event.clientY);
+      sectionDrop = {
+        columnIndex: columnIndex,
+        beforeSectionId: index < targets.length ? targets[index].dataset.sectionId : null
+      };
+      moveDropLine(columnEl, draggingSectionId, index);
+    });
+    columnEl.addEventListener('dragleave', function (event) {
+      if (event.relatedTarget && !columnEl.contains(event.relatedTarget)) {
+        columnEl.classList.remove('drag-over');
+        clearSectionDropLine();
+      }
+    });
+    columnEl.addEventListener('drop', function (event) {
+      if (!dragging || dragging.kind !== 'section') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const drop = sectionDrop;
+      const sectionId = dragging.sectionId;
+      if (!drop || drop.columnIndex !== columnIndex) {
+        clearDrag();
+        return;
+      }
+      if (drop.beforeSectionId) {
+        moveSectionToId(sectionId, drop.beforeSectionId, true, columnIndex);
+      } else {
+        const targets = getSections().filter(function (el) {
+          return el.dataset.sectionId !== sectionId;
+        });
+        const lastInColumn = targets[targets.length - 1];
+        moveSectionToId(sectionId, lastInColumn ? lastInColumn.dataset.sectionId : null, false, columnIndex);
       }
       clearDrag();
     });
