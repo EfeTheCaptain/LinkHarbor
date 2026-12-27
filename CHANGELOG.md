@@ -2,6 +2,18 @@
 
 All notable changes to the LinkHarbor extension.
 
+## [1.5.2] - 2026-12-27
+
+### v1.5.1 → v1.5.2 Diff
+
+**Moving a section group between columns (edit mode)**
+- v1.5.1: The thin divider line between columns was the only place to hover to send a held section group into another column; empty column space did nothing, so you had to pixel-hunt for the tiny line
+- v1.5.2: The whole area of every column (empty columns included, plus gaps around sections) accepts the held group; the target column lights up while hovered and the group moves when released
+
+**Preview of where a group lands**
+- v1.5.1: No visible preview of the landing spot — the drop marker hung outside the section box and was clipped, so reordering a group inside the same column showed nothing
+- v1.5.2: A bright insertion line (drawn outside the section box so it cannot be clipped) shows exactly where the held group will land — both across columns and when reordering inside the same column
+
 ## [1.5.1] - 2026-11-26
 
 ### v1.5 → v1.5.1 Diff
